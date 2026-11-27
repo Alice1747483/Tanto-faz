@@ -1,0 +1,1180 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local VIM = game:GetService("VirtualInputManager")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- ===== DETECÇÃO MM2 =====
+local isMM2 = (game.PlaceId == 142823291 
+    or game.PlaceId == 66654135 
+    or game.PlaceId == 945242856)
+
+print(isMM2 and "🎯 Modo MM2 ATIVADO (otimizado)" or "⚙️ Modo padrão")
+
+-- ANTI-DETECÇÃO (só aplica se NÃO for MM2)
+if not isMM2 and hookmetamethod and newcclosure then
+    local oldIndex
+    oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
+        if self == UserInputService then
+            if key == "TouchEnabled" then return false end
+            if key == "MouseEnabled" then return true end
+            if key == "KeyboardEnabled" then return true end
+        end
+        return oldIndex(self, key)
+    end))
+end
+
+local function killTouch()
+    local pg = player:FindFirstChild("PlayerGui")
+    if not pg then return end
+    for _, v in pairs(pg:GetChildren()) do
+        if v.Name:lower():find("touch") then
+            pcall(function() v:Destroy() end)
+        end
+    end
+end
+killTouch()
+player.CharacterAdded:Connect(function()
+    task.wait(1)
+    killTouch()
+end)
+
+-- ===== ANTI-CHEAT OTIMIZADO =====
+local function burlarAntiCheat(tecla, pressionado)
+    pcall(function()
+        if pressionado then
+            if keypress then keypress(tecla) end
+        else
+            if keyrelease then keyrelease(tecla) end
+        end
+    end)
+    if isMM2 then return end
+    pcall(function()
+        VIM:SendKeyEvent(pressionado, tecla, false, game)
+    end)
+    pcall(function()
+        local inputObject = Instance.new("InputObject")
+        if tecla == 0x57 then inputObject.KeyCode = Enum.KeyCode.W
+        elseif tecla == 0x41 then inputObject.KeyCode = Enum.KeyCode.A
+        elseif tecla == 0x53 then inputObject.KeyCode = Enum.KeyCode.S
+        elseif tecla == 0x44 then inputObject.KeyCode = Enum.KeyCode.D
+        elseif tecla == 0x20 then inputObject.KeyCode = Enum.KeyCode.Space
+        elseif tecla == 0x10 then inputObject.KeyCode = Enum.KeyCode.LeftShift
+        elseif tecla == 0x11 then inputObject.KeyCode = Enum.KeyCode.LeftControl
+        end
+        inputObject.UserInputType = Enum.UserInputType.Keyboard
+        if pressionado then
+            UserInputService.InputBegan:Fire(inputObject)
+        else
+            UserInputService.InputEnded:Fire(inputObject)
+        end
+    end)
+end
+
+-- SETTINGS & STATE
+local STATE = {
+    CurrentPage = 1,
+    MaxPages = 6,
+    Draggable = false,
+    Active = true,
+    SaveFileName = isMM2 and "MM2_Keyboard_Config.txt" or "PC_Keyboard_Config.txt",
+    KeySize = 45,
+    CorAtual = Color3.fromRGB(0, 255, 255),
+    FormatoTeclas = "redondo",
+    ImagemFundo = "",
+    UsarImagem = false,
+    Transparencia = isMM2 and 0 or 0.3
+}
+
+local SpawnedButtons = {}
+
+-- ===== UI SETUP BLINDADA =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "Elite_PC_MM2_Protected"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 2147483647
+gui.IgnoreGuiInset = not isMM2
+
+local sucessoCoreGui = pcall(function()
+    gui.Parent = CoreGui
+end)
+
+if not sucessoCoreGui then
+    gui.Parent = player:WaitForChild("PlayerGui")
+    
+    gui.AncestryChanged:Connect(function()
+        if not gui.Parent then
+            task.wait(0.1)
+            local clone = gui:Clone()
+            clone.Parent = player:WaitForChild("PlayerGui")
+        end
+    end)
+end
+
+-- TRIGGER
+local trigger = Instance.new("TextButton", gui)
+trigger.Size = UDim2.fromOffset(55, 55); trigger.Position = UDim2.new(0.02, 0, 0.5, -27)
+trigger.Text = "PC"; trigger.BackgroundColor3 = STATE.CorAtual
+trigger.TextColor3 = Color3.new(0,0,0); trigger.Font = Enum.Font.SourceSansBold
+Instance.new("UICorner", trigger).CornerRadius = UDim.new(1, 0)
+local triggerStroke = Instance.new("UIStroke", trigger); triggerStroke.Thickness = 2; triggerStroke.Color = Color3.new(0,0,0)
+
+-- MAIN PANEL
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.new(0, 280, 0, 380); main.Position = UDim2.new(0.5, -140, 0.2, 0)
+main.BackgroundColor3 = Color3.fromRGB(15, 15, 15); main.BackgroundTransparency = 0.15; main.Visible = false
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+local mainStroke = Instance.new("UIStroke", main); mainStroke.Color = STATE.CorAtual
+
+local title = Instance.new("TextLabel", main); title.Size = UDim2.new(1, 0, 0, 30); title.Text = "PAGE 1"; title.TextColor3 = STATE.CorAtual; title.Font = Enum.Font.Code; title.BackgroundTransparency = 1
+
+-- HELPERS
+local function styleBtn(btn, color) 
+    btn.BackgroundColor3 = color
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 12
+    for _, child in ipairs(btn:GetChildren()) do
+        if child:IsA("UICorner") then child:Destroy() end
+    end
+    local corner = Instance.new("UICorner", btn)
+    if STATE.FormatoTeclas == "redondo" then
+        corner.CornerRadius = UDim.new(1, 0)
+    else
+        corner.CornerRadius = UDim.new(0, 4)
+    end
+end
+
+local function styleBox(box) 
+    box.BackgroundColor3 = Color3.new(1, 1, 1)
+    box.TextColor3 = Color3.new(0, 0, 0)
+    box.Font = Enum.Font.SourceSans
+    box.TextSize = 14
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    Instance.new("UICorner", box)
+end
+
+-- DRAG GLOBAL
+local draggingObj, dragStart, startPos
+
+local function makeDraggable(obj)
+    obj.InputBegan:Connect(function(input)
+        if (obj == main or obj == trigger or STATE.Draggable) then
+            if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then 
+                draggingObj = obj; dragStart = input.Position; startPos = obj.Position
+            end
+        end
+    end)
+end
+
+UserInputService.InputChanged:Connect(function(input)
+    if draggingObj and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        draggingObj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function()
+    draggingObj = nil
+end)
+
+local function clearAllButtons()
+    for key, btn in pairs(SpawnedButtons) do if btn and btn.Parent then btn:Destroy() end end
+    table.clear(SpawnedButtons)
+end
+
+-- SAVE COM DEBOUNCE
+local saveDebounce = false
+local function salvarConfiguracoes()
+    if not writefile then return end
+    if isMM2 and saveDebounce then return end
+    saveDebounce = true
+    
+    local execute = function()
+        local data = {
+            buttons = {},
+            config = {
+                KeySize = STATE.KeySize,
+                CorAtual = STATE.CorAtual,
+                FormatoTeclas = STATE.FormatoTeclas,
+                ImagemFundo = STATE.ImagemFundo,
+                UsarImagem = STATE.UsarImagem,
+                Transparencia = STATE.Transparencia
+            }
+        }
+        for key, btn in pairs(SpawnedButtons) do
+            if btn and btn.Parent then
+                data.buttons[key] = {
+                    X = btn.Position.X.Offset,
+                    Y = btn.Position.Y.Offset,
+                    XS = btn.Position.X.Scale,
+                    YS = btn.Position.Y.Scale
+                }
+            end
+        end
+        pcall(function()
+            writefile(STATE.SaveFileName, HttpService:JSONEncode(data))
+        end)
+        saveDebounce = false
+    end
+    
+    if isMM2 then
+        task.delay(3, execute)
+    else
+        execute()
+    end
+end
+
+local function atualizarCor(novaCor)
+    STATE.CorAtual = novaCor
+    trigger.BackgroundColor3 = novaCor
+    mainStroke.Color = novaCor
+    title.TextColor3 = novaCor
+    for key, btn in pairs(SpawnedButtons) do
+        if btn and btn.Parent then
+            if key == "JOYSTICK" then
+                btn.BackgroundColor3 = novaCor
+                local stick = btn:FindFirstChildWhichIsA("Frame")
+                if stick then stick.BackgroundColor3 = novaCor end
+            else
+                btn.BackgroundColor3 = novaCor
+            end
+        end
+    end
+    salvarConfiguracoes()
+end
+
+local function atualizarTransparencia(valor)
+    STATE.Transparencia = valor
+    for key, btn in pairs(SpawnedButtons) do
+        if btn and btn.Parent and key ~= "JOYSTICK" then
+            btn.BackgroundTransparency = valor
+        end
+    end
+    local joy = SpawnedButtons["JOYSTICK"]
+    if joy then
+        joy.BackgroundTransparency = math.min(valor + 0.3, 0.9)
+    end
+    salvarConfiguracoes()
+end
+
+local function aumentarTeclas(tamanho)
+    STATE.KeySize = tamanho
+    for key, btn in pairs(SpawnedButtons) do
+        if btn and btn.Parent and key ~= "JOYSTICK" and key ~= "LMB" and key ~= "RMB" then
+            btn.Size = UDim2.fromOffset(tamanho, tamanho)
+        end
+    end
+    salvarConfiguracoes()
+end
+
+local function mudarFormato(formato)
+    STATE.FormatoTeclas = formato
+    for key, btn in pairs(SpawnedButtons) do
+        if btn and btn.Parent and key ~= "JOYSTICK" then
+            for _, child in ipairs(btn:GetChildren()) do
+                if child:IsA("UICorner") then child:Destroy() end
+            end
+            local corner = Instance.new("UICorner", btn)
+            if formato == "redondo" then
+                corner.CornerRadius = UDim.new(1, 0)
+            else
+                corner.CornerRadius = UDim.new(0, 4)
+            end
+        end
+    end
+    salvarConfiguracoes()
+end
+
+local function aplicarImagemEmTodos()
+    for key, btn in pairs(SpawnedButtons) do
+        if btn and btn.Parent and key ~= "JOYSTICK" then
+            for _, child in ipairs(btn:GetChildren()) do
+                if child:IsA("ImageLabel") then child:Destroy() end
+            end
+            if STATE.UsarImagem and STATE.ImagemFundo ~= "" then
+                local img = Instance.new("ImageLabel", btn)
+                img.Size = UDim2.new(1, 0, 1, 0)
+                img.Position = UDim2.new(0, 0, 0, 0)
+                img.BackgroundTransparency = 1
+                img.Image = STATE.ImagemFundo
+                img.ZIndex = 0
+                btn.ZIndex = 1
+                btn.TextTransparency = 0.3
+            else
+                btn.TextTransparency = 0
+            end
+        end
+    end
+    local joy = SpawnedButtons["JOYSTICK"]
+    if joy then
+        for _, child in ipairs(joy:GetChildren()) do
+            if child:IsA("ImageLabel") then child:Destroy() end
+        end
+        if STATE.UsarImagem and STATE.ImagemFundo ~= "" then
+            local img = Instance.new("ImageLabel", joy)
+            img.Size = UDim2.new(1, 0, 1, 0)
+            img.Position = UDim2.new(0, 0, 0, 0)
+            img.BackgroundTransparency = 1
+            img.Image = STATE.ImagemFundo
+            img.ZIndex = 0
+        end
+    end
+    salvarConfiguracoes()
+end
+
+local hardwareMap = {
+    ["W"] = 0x57, ["A"] = 0x41, ["S"] = 0x53, ["D"] = 0x44,
+    ["1"] = 0x31, ["2"] = 0x32, ["3"] = 0x33, ["4"] = 0x34, ["5"] = 0x35,
+    ["6"] = 0x36, ["7"] = 0x37, ["8"] = 0x38, ["9"] = 0x39, ["0"] = 0x30,
+    ["SPACE"] = 0x20, ["LSHIFT"] = 0x10, ["RSHIFT"] = 0x10,
+    ["LCTRL"] = 0x11, ["RCTRL"] = 0x11
+}
+
+-- SPAWNERS
+local function spawnKey(key, pos)
+    key = key:upper()
+    if SpawnedButtons[key] then SpawnedButtons[key]:Destroy() end
+    local b = Instance.new("TextButton", gui)
+    b.Size = UDim2.fromOffset(STATE.KeySize, STATE.KeySize)
+    b.Position = pos or UDim2.new(0.5,0,0.5,0)
+    b.Text = key
+    styleBtn(b, STATE.CorAtual)
+    b.BackgroundTransparency = STATE.Transparencia
+    b.TextSize = 14
+    
+    if STATE.UsarImagem and STATE.ImagemFundo ~= "" then
+        local img = Instance.new("ImageLabel", b)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.Position = UDim2.new(0, 0, 0, 0)
+        img.BackgroundTransparency = 1
+        img.Image = STATE.ImagemFundo
+        img.ZIndex = 0
+        b.ZIndex = 1
+        b.TextTransparency = 0.3
+    end
+    
+    local hwCode = hardwareMap[key] or (key:len() == 1 and string.byte(key))
+
+    b.MouseButton1Down:Connect(function()
+        if STATE.Draggable or not hwCode then return end
+        burlarAntiCheat(hwCode, true)
+        if key == "SPACE" and player.Character and player.Character:FindFirstChild("Humanoid") then 
+            player.Character.Humanoid.Jump = true 
+        end
+    end)
+    
+    local function endPress()
+        if hwCode then burlarAntiCheat(hwCode, false) end
+    end
+    
+    b.MouseButton1Up:Connect(endPress)
+    b.MouseLeave:Connect(endPress)
+    
+    makeDraggable(b)
+    SpawnedButtons[key] = b
+    salvarConfiguracoes()
+end
+
+local function spawnM(t, name, pos)
+    if SpawnedButtons[name] then SpawnedButtons[name]:Destroy() end
+    local b = Instance.new("TextButton", gui)
+    b.Size = UDim2.fromOffset(60, 60)
+    b.Position = pos or UDim2.new(0.7, 0, 0.7, 0)
+    b.Text = name
+    styleBtn(b, STATE.CorAtual)
+    b.BackgroundTransparency = STATE.Transparencia
+    
+    if STATE.UsarImagem and STATE.ImagemFundo ~= "" then
+        local img = Instance.new("ImageLabel", b)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.Position = UDim2.new(0, 0, 0, 0)
+        img.BackgroundTransparency = 1
+        img.Image = STATE.ImagemFundo
+        img.ZIndex = 0
+        b.ZIndex = 1
+        b.TextTransparency = 0.3
+    end
+
+    local toggled = false
+    
+    b.MouseButton1Click:Connect(function()
+        if STATE.Draggable then return end
+        toggled = not toggled
+        
+        if toggled then
+            VIM:SendMouseButtonEvent(0, 0, t, true, game, 0)
+            b.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+            b.Text = name .. " 🔴"
+            print("🔴 " .. name .. " ATIVADO")
+        else
+            VIM:SendMouseButtonEvent(0, 0, t, false, game, 0)
+            b.BackgroundColor3 = STATE.CorAtual
+            b.Text = name
+            print("🟢 " .. name .. " DESATIVADO")
+        end
+    end)
+
+    makeDraggable(b)
+    SpawnedButtons[name] = b
+    salvarConfiguracoes()
+end
+
+-- AUTO RESPAWN
+local function spawnAutoRespawn(pos)
+    local name = "RESPAWN"
+    if SpawnedButtons[name] then SpawnedButtons[name]:Destroy() end
+    local b = Instance.new("TextButton", gui)
+    b.Size = UDim2.fromOffset(80, 60)
+    b.Position = pos or UDim2.new(0.5, 0, 0.6, 0)
+    b.Text = "RESPAWN"
+    styleBtn(b, Color3.fromRGB(200, 30, 30))
+    b.BackgroundTransparency = STATE.Transparencia
+    b.TextSize = 13
+    
+    if STATE.UsarImagem and STATE.ImagemFundo ~= "" then
+        local img = Instance.new("ImageLabel", b)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.Position = UDim2.new(0, 0, 0, 0)
+        img.BackgroundTransparency = 1
+        img.Image = STATE.ImagemFundo
+        img.ZIndex = 0
+        b.ZIndex = 1
+        b.TextTransparency = 0.3
+    end
+    
+    local cooldown = false
+    
+    b.MouseButton1Click:Connect(function()
+        if STATE.Draggable or cooldown then return end
+        cooldown = true
+        b.Text = "MORRENDO..."
+        
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        
+        if hum then
+            pcall(function() hum.Health = 0 end)
+            task.wait(0.1)
+            if hum.Health > 0 then
+                pcall(function()
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    if root then root:BreakJoints() end
+                end)
+            end
+            task.wait(0.1)
+            if hum.Health > 0 then
+                pcall(function()
+                    local head = char:FindFirstChild("Head")
+                    if head then head:BreakJoints() end
+                end)
+            end
+        else
+            pcall(function() player:LoadCharacter() end)
+        end
+        
+        print("💀 AUTO RESPAWN acionado")
+        
+        task.wait(0.5)
+        b.Text = "RESPAWN"
+        task.wait(1.5)
+        cooldown = false
+    end)
+    
+    makeDraggable(b)
+    SpawnedButtons[name] = b
+    salvarConfiguracoes()
+end
+
+-- JOYSTICK OTIMIZADO
+local function spawnJoystick(pos)
+    local name = "JOYSTICK"
+    if SpawnedButtons[name] then SpawnedButtons[name]:Destroy() end
+    local base = Instance.new("Frame", gui)
+    base.Size = UDim2.fromOffset(130, 130)
+    base.Position = pos or UDim2.new(0.1, 0, 0.6, 0)
+    base.BackgroundColor3 = Color3.new(0,0,0)
+    base.BackgroundTransparency = 0.6
+    base.Active = true
+    Instance.new("UICorner", base).CornerRadius = UDim.new(1,0)
+    
+    if STATE.UsarImagem and STATE.ImagemFundo ~= "" then
+        local img = Instance.new("ImageLabel", base)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.Position = UDim2.new(0, 0, 0, 0)
+        img.BackgroundTransparency = 1
+        img.Image = STATE.ImagemFundo
+        img.ZIndex = 0
+    end
+    
+    local stick = Instance.new("Frame", base)
+    stick.Size = UDim2.fromOffset(50, 50)
+    stick.Position = UDim2.new(0.5, -25, 0.5, -25)
+    stick.BackgroundColor3 = STATE.CorAtual
+    stick.BackgroundTransparency = 0.2
+    stick.ZIndex = 5
+    Instance.new("UICorner", stick).CornerRadius = UDim.new(1,0)
+    
+    local keysDown = {W=false, A=false, S=false, D=false}
+    local activeTouch = nil
+    local lastUpdate = 0
+    local UPDATE_INTERVAL = isMM2 and 0.05 or 0.033
+    
+    local function toggle(k, s)
+        if keysDown[k] ~= s then
+            keysDown[k] = s
+            if s then
+                if keypress then keypress(hardwareMap[k]) end
+            else
+                if keyrelease then keyrelease(hardwareMap[k]) end
+            end
+        end
+    end
+    
+    local function updateMovement(inputPos)
+        local now = tick()
+        if now - lastUpdate < UPDATE_INTERVAL then return end
+        lastUpdate = now
+        
+        local center = base.AbsolutePosition + (base.AbsoluteSize / 2)
+        local delta = Vector2.new(inputPos.X - center.X, inputPos.Y - center.Y)
+        local distance = delta.Magnitude
+        local clamped = (distance > base.AbsoluteSize.X/2) and delta.Unit * (base.AbsoluteSize.X/2) or delta
+        stick.Position = UDim2.new(0.5, clamped.X - 25, 0.5, clamped.Y - 25)
+        
+        if distance > 15 then
+            local n = delta.Unit
+            toggle("W", n.Y < -0.4)
+            toggle("S", n.Y > 0.4)
+            toggle("A", n.X < -0.4)
+            toggle("D", n.X > 0.4)
+        else
+            for k,_ in pairs(keysDown) do toggle(k, false) end
+        end
+    end
+    
+    base.InputBegan:Connect(function(input)
+        if not STATE.Draggable and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
+            activeTouch = input
+            updateMovement(input.Position)
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if activeTouch and input == activeTouch then updateMovement(input.Position) end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input == activeTouch then
+            activeTouch = nil
+            stick.Position = UDim2.new(0.5, -25, 0.5, -25)
+            for k,_ in pairs(keysDown) do
+                if keysDown[k] then
+                    keysDown[k] = false
+                    if keyrelease then keyrelease(hardwareMap[k]) end
+                end
+            end
+        end
+    end)
+    
+    makeDraggable(base)
+    SpawnedButtons[name] = base
+    salvarConfiguracoes()
+end
+
+-- PAGES SETUP
+local pages = {}
+for i = 1, STATE.MaxPages do
+    local p = Instance.new("Frame", main)
+    p.Size = UDim2.new(1, -20, 1, -100)
+    p.Position = UDim2.new(0, 10, 0, 35)
+    p.BackgroundTransparency = 1
+    p.Visible = (i == 1)
+    pages[i] = p
+end
+
+local function updateNav()
+    for i, p in pairs(pages) do p.Visible = (i == STATE.CurrentPage) end
+    title.Text = "PAGE " .. STATE.CurrentPage
+end
+
+-- NAV BUTTONS
+local backBtn = Instance.new("TextButton", main)
+backBtn.Size = UDim2.new(0.5, 0, 0, 30)
+backBtn.Position = UDim2.new(0,0,1,-30)
+backBtn.Text = "< PREV"
+styleBtn(backBtn, Color3.fromRGB(30,30,30))
+
+local nextBtn = Instance.new("TextButton", main)
+nextBtn.Size = UDim2.new(0.5, 0, 0, 30)
+nextBtn.Position = UDim2.new(0.5,0,1,-30)
+nextBtn.Text = "NEXT >"
+styleBtn(nextBtn, Color3.fromRGB(30,30,30))
+
+nextBtn.MouseButton1Click:Connect(function()
+    STATE.CurrentPage = (STATE.CurrentPage % STATE.MaxPages) + 1
+    updateNav()
+end)
+
+backBtn.MouseButton1Click:Connect(function()
+    STATE.CurrentPage = (STATE.CurrentPage == 1) and STATE.MaxPages or STATE.CurrentPage - 1
+    updateNav()
+end)
+
+-- ============================================
+-- PAGE 1: CUSTOM SPAWN
+-- ============================================
+local kInp = Instance.new("TextBox", pages[1])
+kInp.Size = UDim2.new(1, 0, 0, 25)
+kInp.PlaceholderText = "Key (E, 1, etc)"
+styleBox(kInp)
+
+local sBtn = Instance.new("TextButton", pages[1])
+sBtn.Size = UDim2.new(0.48, 0, 0, 25)
+sBtn.Position = UDim2.new(0, 0, 0, 30)
+sBtn.Text = "SPAWN"
+styleBtn(sBtn, Color3.fromRGB(0, 120, 80))
+
+local svB = Instance.new("TextButton", pages[1])
+svB.Size = UDim2.new(0.48, 0, 0, 25)
+svB.Position = UDim2.new(0.52, 0, 0, 30)
+svB.Text = "SAVE"
+styleBtn(svB, Color3.fromRGB(80, 0, 180))
+
+local delSvB = Instance.new("TextButton", pages[1])
+delSvB.Size = UDim2.new(1, 0, 0, 25)
+delSvB.Position = UDim2.new(0, 0, 0, 60)
+delSvB.Text = "DELETE SAVE FILE"
+styleBtn(delSvB, Color3.fromRGB(150, 0, 0))
+
+sBtn.MouseButton1Click:Connect(function() spawnKey(kInp.Text) end)
+svB.MouseButton1Click:Connect(function() salvarConfiguracoes() end)
+delSvB.MouseButton1Click:Connect(function()
+    if isfile and isfile(STATE.SaveFileName) then
+        if delfile then delfile(STATE.SaveFileName) end
+    end
+end)
+
+-- ============================================
+-- PAGE 2: PRESETS
+-- ============================================
+local scroll = Instance.new("ScrollingFrame", pages[2])
+scroll.Size = UDim2.new(1,0,1,0)
+scroll.BackgroundTransparency = 1
+scroll.CanvasSize = UDim2.new(0,0,0,340)
+scroll.ScrollBarThickness = 4
+
+local function addPresetRow(name, spawnFunc, yPos)
+    local row = Instance.new("Frame", scroll)
+    row.Size = UDim2.new(1, -5, 0, 35)
+    row.Position = UDim2.new(0,0,0,yPos)
+    row.BackgroundTransparency = 1
+    
+    local s = Instance.new("TextButton", row)
+    s.Size = UDim2.new(0.65, 0, 1, -5)
+    s.Text = "ADD "..name
+    styleBtn(s, Color3.fromRGB(40,40,40))
+    
+    local d = Instance.new("TextButton", row)
+    d.Size = UDim2.new(0.3, 0, 1, -5)
+    d.Position = UDim2.new(0.7,0,0,0)
+    d.Text = "DEL"
+    styleBtn(d, Color3.fromRGB(120, 30, 30))
+    
+    s.MouseButton1Click:Connect(spawnFunc)
+    d.MouseButton1Click:Connect(function()
+        if SpawnedButtons[name] then
+            SpawnedButtons[name]:Destroy()
+            SpawnedButtons[name] = nil
+            salvarConfiguracoes()
+        end
+    end)
+end
+
+addPresetRow("JOYSTICK", spawnJoystick, 0)
+addPresetRow("LMB", function() spawnM(0, "LMB") end, 40)
+addPresetRow("RMB", function() spawnM(1, "RMB") end, 80)
+addPresetRow("SPACE", function() spawnKey("SPACE") end, 120)
+addPresetRow("L-SHIFT", function() spawnKey("LSHIFT") end, 160)
+addPresetRow("L-CTRL", function() spawnKey("LCTRL") end, 200)
+addPresetRow("NUM 0-9", function()
+    for i=0,9 do
+        spawnKey(tostring(i), UDim2.new(0.1 + (i*0.08), 0, 0.2, 0))
+    end
+end, 240)
+addPresetRow("RESPAWN", spawnAutoRespawn, 280)
+
+-- ============================================
+-- PAGE 3: SYSTEM
+-- ============================================
+local function sysB(txt, pos, cb)
+    local b = Instance.new("TextButton", pages[3])
+    b.Size = UDim2.new(1,0,0,25)
+    b.Position = pos
+    b.Text = txt
+    styleBtn(b, Color3.fromRGB(30,30,30))
+    b.MouseButton1Click:Connect(function() cb(b) end)
+end
+
+sysB("EDIT MODE: OFF", UDim2.new(0,0,0,0), function(b)
+    STATE.Draggable = not STATE.Draggable
+    b.Text = "EDIT MODE: "..(STATE.Draggable and "ON" or "OFF")
+end)
+
+sysB("CLEAR ALL KEYS", UDim2.new(0,0,0,30), clearAllButtons)
+sysB("CLOSE GUI", UDim2.new(0,0,0,60), function() gui:Destroy() end)
+
+-- ============================================
+-- PAGE 4: TARGET DELETE
+-- ============================================
+local dInp = Instance.new("TextBox", pages[4])
+dInp.Size = UDim2.new(1, 0, 0, 25)
+dInp.PlaceholderText = "Key Name to Delete..."
+styleBox(dInp)
+
+local dBtn = Instance.new("TextButton", pages[4])
+dBtn.Size = UDim2.new(1, 0, 0, 30)
+dBtn.Position = UDim2.new(0, 0, 0, 35)
+dBtn.Text = "DELETE KEY"
+styleBtn(dBtn, Color3.fromRGB(150, 40, 40))
+
+dBtn.MouseButton1Click:Connect(function()
+    local target = dInp.Text:upper()
+    if SpawnedButtons[target] then
+        SpawnedButtons[target]:Destroy()
+        SpawnedButtons[target] = nil
+        salvarConfiguracoes()
+    end
+end)
+
+-- ============================================
+-- PAGE 5: TAMANHO, COR, TRANSPARÊNCIA E RGB
+-- ============================================
+local page5Scroll = Instance.new("ScrollingFrame", pages[5])
+page5Scroll.Size = UDim2.new(1, 0, 1, 0)
+page5Scroll.BackgroundTransparency = 1
+page5Scroll.CanvasSize = UDim2.new(0, 0, 0, 580)
+page5Scroll.ScrollBarThickness = 4
+page5Scroll.ScrollBarImageColor3 = STATE.CorAtual
+
+-- ===== TAMANHO =====
+local sizeLabel = Instance.new("TextLabel", page5Scroll)
+sizeLabel.Size = UDim2.new(1, 0, 0, 20)
+sizeLabel.Text = "📏 TAMANHO DAS TECLAS:"
+sizeLabel.TextColor3 = Color3.new(1, 1, 1)
+sizeLabel.BackgroundTransparency = 1
+sizeLabel.Font = Enum.Font.SourceSansBold
+sizeLabel.TextScaled = true
+
+local sizeSlider = Instance.new("TextBox", page5Scroll)
+sizeSlider.Size = UDim2.new(0.8, 0, 0, 30)
+sizeSlider.Position = UDim2.new(0.1, 0, 0, 25)
+sizeSlider.PlaceholderText = "45 (padrão)"
+sizeSlider.Text = "45"
+styleBox(sizeSlider)
+
+local sizeBtn = Instance.new("TextButton", page5Scroll)
+sizeBtn.Size = UDim2.new(0.6, 0, 0, 30)
+sizeBtn.Position = UDim2.new(0.2, 0, 0, 60)
+sizeBtn.Text = "APLICAR TAMANHO"
+styleBtn(sizeBtn, Color3.fromRGB(0, 150, 255))
+
+sizeBtn.MouseButton1Click:Connect(function()
+    local num = tonumber(sizeSlider.Text)
+    if num and num >= 20 and num <= 100 then
+        aumentarTeclas(num)
+        sizeSlider.Text = tostring(num)
+    else
+        sizeSlider.Text = "20-100 APENAS!"
+        task.wait(1)
+        sizeSlider.Text = "45"
+    end
+end)
+
+-- ===== TRANSPARÊNCIA (SLIDER ARRASTÁVEL) =====
+local transpLabel = Instance.new("TextLabel", page5Scroll)
+transpLabel.Size = UDim2.new(1, 0, 0, 20)
+transpLabel.Position = UDim2.new(0, 0, 0, 100)
+transpLabel.Text = "💧 TRANSPARÊNCIA (arraste):"
+transpLabel.TextColor3 = Color3.new(1, 1, 1)
+transpLabel.BackgroundTransparency = 1
+transpLabel.Font = Enum.Font.SourceSansBold
+transpLabel.TextScaled = true
+
+local transpBarBg = Instance.new("Frame", page5Scroll)
+transpBarBg.Size = UDim2.new(0.9, 0, 0, 24)
+transpBarBg.Position = UDim2.new(0.05, 0, 0, 125)
+transpBarBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+transpBarBg.BorderSizePixel = 0
+Instance.new("UICorner", transpBarBg).CornerRadius = UDim.new(0, 6)
+
+local transpBarFill = Instance.new("Frame", transpBarBg)
+transpBarFill.Size = UDim2.new(1 - STATE.Transparencia, 0, 1, 0)
+transpBarFill.Position = UDim2.new(0, 0, 0, 0)
+transpBarFill.BackgroundColor3 = STATE.CorAtual
+transpBarFill.BorderSizePixel = 0
+Instance.new("UICorner", transpBarFill).CornerRadius = UDim.new(0, 6)
+
+local transpKnob = Instance.new("Frame", transpBarBg)
+transpKnob.Size = UDim2.new(0, 20, 1, 0)
+transpKnob.Position = UDim2.new(1 - STATE.Transparencia, -10, 0, 0)
+transpKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+transpKnob.BorderSizePixel = 0
+Instance.new("UICorner", transpKnob).CornerRadius = UDim.new(1, 0)
+
+local transpValue = Instance.new("TextLabel", page5Scroll)
+transpValue.Size = UDim2.new(1, 0, 0, 20)
+transpValue.Position = UDim2.new(0, 0, 0, 152)
+transpValue.Text = "Transparência: " .. math.floor(STATE.Transparencia * 100) .. "%"
+transpValue.TextColor3 = Color3.new(0.8, 0.8, 0.8)
+transpValue.BackgroundTransparency = 1
+transpValue.Font = Enum.Font.SourceSans
+transpValue.TextSize = 12
+
+local draggingTransp = false
+local function updateTranspFromX(absX)
+    local barLeft = transpBarBg.AbsolutePosition.X
+    local barWidth = transpBarBg.AbsoluteSize.X
+    local percent = math.clamp((absX - barLeft) / barWidth, 0, 1)
+    local valor = 1 - percent
+    transpBarFill.Size = UDim2.new(percent, 0, 1, 0)
+    transpKnob.Position = UDim2.new(percent, -10, 0, 0)
+    transpValue.Text = "Transparência: " .. math.floor(valor * 100) .. "%"
+    atualizarTransparencia(valor)
+end
+
+transpBarBg.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingTransp = true
+        updateTranspFromX(input.Position.X)
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if draggingTransp and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        updateTranspFromX(input.Position.X)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingTransp = false
+    end
+end)
+
+-- ===== CORES EXPANDIDAS =====
+local corLabel = Instance.new("TextLabel", page5Scroll)
+corLabel.Size = UDim2.new(1, 0, 0, 20)
+corLabel.Position = UDim2.new(0, 0, 0, 180)
+corLabel.Text = "🎨 MUDAR COR:"
+corLabel.TextColor3 = Color3.new(1, 1, 1)
+corLabel.BackgroundTransparency = 1
+corLabel.Font = Enum.Font.SourceSansBold
+corLabel.TextScaled = true
+
+local cores = {
+    {nome = "CIANO",      cor = Color3.fromRGB(0, 255, 255)},
+    {nome = "ROSA",       cor = Color3.fromRGB(255, 105, 180)},
+    {nome = "VERDE",      cor = Color3.fromRGB(0, 255, 0)},
+    {nome = "VERMELHO",   cor = Color3.fromRGB(255, 0, 0)},
+    {nome = "AMARELO",    cor = Color3.fromRGB(255, 255, 0)},
+    {nome = "ROXO",       cor = Color3.fromRGB(160, 32, 240)},
+    {nome = "LARANJA",    cor = Color3.fromRGB(255, 165, 0)},
+    {nome = "BRANCO",     cor = Color3.fromRGB(255, 255, 255)},
+    {nome = "PRETO",      cor = Color3.fromRGB(15, 15, 15)},
+    {nome = "CINZA",      cor = Color3.fromRGB(90, 90, 90)},
+    {nome = "AZUL",       cor = Color3.fromRGB(30, 100, 255)},
+    {nome = "MARROM",     cor = Color3.fromRGB(120, 70, 40)},
+    {nome = "ROSA CLARO", cor = Color3.fromRGB(255, 182, 193)},
+    {nome = "VERDE ÁGUA", cor = Color3.fromRGB(64, 224, 208)},
+    {nome = "VINHO",      cor = Color3.fromRGB(128, 0, 60)},
+    {nome = "DOURADO",    cor = Color3.fromRGB(255, 215, 0)},
+}
+
+for i, info in ipairs(cores) do
+    local xPos = ((i-1) % 4) * 0.25
+    local yPos = math.floor((i-1) / 4) * 35 + 205
+    
+    local corBtn = Instance.new("TextButton", page5Scroll)
+    corBtn.Size = UDim2.new(0.22, 0, 0, 30)
+    corBtn.Position = UDim2.new(xPos + 0.02, 0, 0, yPos)
+    corBtn.Text = info.nome
+    styleBtn(corBtn, info.cor)
+    local lum = (info.cor.R * 0.299 + info.cor.G * 0.587 + info.cor.B * 0.114)
+    corBtn.TextColor3 = lum > 0.6 and Color3.new(0,0,0) or Color3.new(1,1,1)
+    corBtn.TextSize = 9
+    corBtn.TextScaled = false
+    corBtn.TextWrapped = true
+    
+    corBtn.MouseButton1Click:Connect(function()
+        atualizarCor(info.cor)
+        transpBarFill.BackgroundColor3 = info.cor
+        page5Scroll.ScrollBarImageColor3 = info.cor
+    end)
+end
+
+-- ===== COR PERSONALIZADA (RGB) =====
+local rgbLabel = Instance.new("TextLabel", page5Scroll)
+rgbLabel.Size = UDim2.new(1, 0, 0, 20)
+rgbLabel.Position = UDim2.new(0, 0, 0, 360)
+rgbLabel.Text = "🌈 COR PERSONALIZADA (RGB):"
+rgbLabel.TextColor3 = Color3.new(1, 1, 1)
+rgbLabel.BackgroundTransparency = 1
+rgbLabel.Font = Enum.Font.SourceSansBold
+rgbLabel.TextScaled = true
+
+local rgbPreview = Instance.new("Frame", page5Scroll)
+rgbPreview.Size = UDim2.new(1, 0, 0, 25)
+rgbPreview.Position = UDim2.new(0, 0, 0, 385)
+rgbPreview.BackgroundColor3 = STATE.CorAtual
+rgbPreview.BorderSizePixel = 0
+Instance.new("UICorner", rgbPreview).CornerRadius = UDim.new(0, 4)
+
+local currentR = math.floor(STATE.CorAtual.R * 255)
+local currentG = math.floor(STATE.CorAtual.G * 255)
+local currentB = math.floor(STATE.CorAtual.B * 255)
+
+local function atualizarPreviewRGB()
+    local cor = Color3.fromRGB(currentR, currentG, currentB)
+    rgbPreview.BackgroundColor3 = cor
+    atualizarCor(cor)
+    transpBarFill.BackgroundColor3 = cor
+    page5Scroll.ScrollBarImageColor3 = cor
+end
+
+local function criarSliderRGB(nome, cor, yOffset, valorInicial)
+    local lbl = Instance.new("TextLabel", page5Scroll)
+    lbl.Size = UDim2.new(0.1, 0, 0, 20)
+    lbl.Position = UDim2.new(0, 0, 0, yOffset)
+    lbl.Text = nome
+    lbl.TextColor3 = cor
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.SourceSansBold
+    lbl.TextSize = 12
+    
+    local barBg = Instance.new("Frame", page5Scroll)
+    barBg.Size = UDim2.new(0.8, 0, 0, 18)
+    barBg.Position = UDim2.new(0.1, 0, 0, yOffset + 2)
+    barBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    barBg.BorderSizePixel = 0
+    Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 5)
+    
+    local fill = Instance.new("Frame", barBg)
+    fill.Size = UDim2.new(valorInicial / 255, 0, 1, 0)
+    fill.BackgroundColor3 = cor
+    fill.BorderSizePixel = 0
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 5)
+    
+    local knob = Instance.new("Frame", barBg)
+    knob.Size = UDim2.new(0, 16, 1, 0)
+    knob.Position = UDim2.new(valorInicial / 255, -8, 0, 0)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+    
+    local valLbl = Instance.new("TextLabel", page5Scroll)
+    valLbl.Size = UDim2.new(0.1, 0, 0, 20)
+    valLbl.Position = UDim2.new(0.9, 0, 0, yOffset)
+    valLbl.Text = tostring(valorInicial)
+    valLbl.TextColor3 = cor
+    valLbl.BackgroundTransparency = 1
+    valLbl.Font = Enum.Font.SourceSans
+    valLbl.TextSize = 11
+    
+    local dragging = false
+    local function update(absX)
+        local p = math.clamp((absX - barBg.AbsolutePosition.X) / barBg.AbsoluteSize.X, 0, 1)
+        local val = math.floor(p * 255)
+        fill.Size = UDim2.new(p, 0, 1, 0)
+        knob.Position = UDim2.new(p, -8, 0, 0)
+        valLbl.Text = tostring(val)
+        if nome == "R" then currentR = val
+        elseif nome == "G" then currentG = val
+        else currentB = val end
+        atualizarPreviewRGB()
+    end
+    
+    barBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            update(input.Position.X)
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            update(input.Position.X)
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+end
+
+criarSliderRGB("R", Color3.fromRGB(255, 60, 60), 415, currentR)
+criarSliderRGB("G", Color3.fromRGB(60, 255, 60), 440, currentG)
+criarSliderRGB("B", Color3.fromRGB(80, 150, 255), 465, currentB)
+
+local applyRgbBtn = Instance.new("TextButton", page5Scroll)
+applyRgbBtn.Size = UDim2.new(0.6, 0, 0, 30)
+applyRgbBtn.Position = UDim2.new(0.2, 0, 0, 495)
+applyRgbBtn.Text = "APLICAR COR RGB"
+styleBtn(applyRgbBtn, Color3.fromRGB(100, 100, 100))
+
+applyRgbBtn.MouseButton1Click:Connect(function()
+    atualizarPreviewRGB()
+    applyRgbBtn.Text = "✅ APLICADO!"
+    applyRgbBtn.BackgroundColor3 = Color3.fromRGB(0, 180, 80)
+    task.wait(1)
+    applyRgbBtn.Text = "APLICAR COR RGB"
+    applyRgbBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+end)
+
+-- ============================================
+-- PAGE 6: FORMATO E IMAGEM
+-- ============================================
+local formatoLabel = Instance.new("TextLabel", pages[6])
+formatoLabel.Size = UDim2.new(1, 0, 0, 20)
+formatoLabel.Text = "FORMATO DAS TECLAS:"
+formatoLabel.TextColor3 = Color3.new(1, 1, 1)
+formatoLabel.BackgroundTransparency = 1
+formatoLabel.Font = Enum.Font.SourceSansBold
+formatoLabel.TextScaled = true
+
+local btnRedondo = Instance.new("TextButton", pages[6])
+btnRedondo.Size = UDim2.new(0.45, 0, 0, 30)
+btnRedondo.Position = UDim2.new(0.03, 0, 0, 25)
+btnRedondo.Text = "🔵 REDONDO"
+styleBtn(btnRedondo, Color3.fromRGB(0, 150, 255))
+
+local btnQuadrado = Instance.new("TextButton", pages[6])
+btnQuadrado.Size = UDim2.new(0.45, 0, 0, 30)
+btnQuadrado.Position = UDim2.new(0.52, 0, 0, 25)
+btnQuadrado.Text = "⬛ QUADRADO"
+styleBtn(btnQuadrado, Color3.fromRGB(255, 150, 0))
+
+btnRedondo.MouseButton1Click:Connect(function()
+    mudarFormato("redondo")
+    btnRedondo.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
+    btnQuadrado.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
+end)
+
+btnQuadrado.MouseButton1Click:Connect(function()
+    mudarFormato("quadrado")
+    btnQuadrado.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
+    btnRedondo.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+end)
+
+local imgLabel = Instance.new("TextLabel", pages[6])
+imgLabel.Size = UDim2.new(1, 0, 0, 20)
+imgLabel.Position = UDim2.new(0, 0, 0, 60)
+imgLabel.Text = "IMAGEM DE FUNDO:"
+imgLabel.TextColor3 = Color3.new(1, 1, 1)
+imgLabel.BackgroundTransparency = 1
+imgLabel.Font = Enum.Font.SourceSansBold
+imgLabel.TextScaled = true
+
+local imgInput = Instance.new("TextBox", pages[6])
+imgInput.Size = UDim2.new(1, 0, 0, 30)
+imgInput.Position = UDim2.new(0, 0, 0, 85)
+imgInput.PlaceholderText = "ID da imagem (ex: rbxassetid://123456789)"
+imgInput.Text = ""
+styleBox(imgInput)
+imgInput.TextXAlignment = Enum.TextXAlignment.Left
+imgInput.ClipsDescendants = true
+
+local imgBtn = Instance.new("TextButton", pages[6])
+imgBtn.Size = UDim2.new(0.48, 0, 0, 30)
+imgBtn.Position = UDim2.new(0, 0, 0, 120)
+imgBtn.Text = "APLICAR IMAGEM"
+styleBtn(imgBtn, Color3.fromRGB(0, 200, 100))
+
+local imgToggle = Instance.new("TextButton", pages[6])
+imgToggle.Size = UDim2.new(0.48, 0, 0, 30)
+imgToggle.Position = UDim2.new(0.52, 0, 0, 120)
+imgToggle.Text = "DESATIVAR"
+styleBtn(imgToggle, Color3.fromRGB(200, 50, 50))
+
+imgBtn.MouseButton1Click:Connect(function()
+    local url = imgInput.Text
+    if url and url ~= "" then
+        if not string.match(url, "^http") and not string.match(url, "^rbxassetid://") then
+            url = "rbxassetid://" .. url
+        end
+        STATE.ImagemFundo = url
+        STATE.UsarImagem = true
+        aplicarImagemEmTodos()
+        imgToggle.Text = "ATIVADO ✅"
+        imgToggle.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+    end
+end)
+
+imgToggle.MouseButton1Click:Connect(function()
+    STATE.UsarImagem = not STATE.UsarImagem
+    if STATE.UsarImagem then
+        aplicarImagemEmTodos()
+        imgToggle.Text = "ATIVADO ✅"
+        imgToggle.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+    else
+        aplicarImagemEmTodos()
+        imgToggle.Text = "DESATIVADO ❌"
+        imgToggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+    end
+end)
+
+-- RUN
+trigger.MouseButton1Click:Connect(function()
+    if not STATE.Draggable then
+        main.Visible = not main.Visible
+    end
+end)
+
+makeDraggable(main)
+makeDraggable(trigger)
+
+-- LOAD SAVED
+if isfile and isfile(STATE.SaveFileName) then
+    local success, data = pcall(function()
+        return HttpService:JSONDecode(readfile(STATE.SaveFileName))
+    end)
+    
+    if success then
+        if data.config then
+            STATE.KeySize = data.config.KeySize or 45
+            STATE.CorAtual = data.config.CorAtual or Color3.fromRGB(0, 255, 255)
+            STATE.FormatoTeclas = data.config.FormatoTeclas or "redondo"
+            STATE.ImagemFundo = data.config.ImagemFundo or ""
+            STATE.UsarImagem = data.config.UsarImagem or false
+            STATE.Transparencia = data.config.Transparencia or (isMM2 and 0 or 0.3)
+        end
+        
+        if data.buttons then
+            for k, info in pairs(data.buttons) do
+                local p = UDim2.new(info.XS, info.X, info.YS, info.Y)
+                if k == "JOYSTICK" then
+                    spawnJoystick(p)
+                elseif k == "LMB" then
+                    spawnM(0, "LMB", p)
+                elseif k == "RMB" then
+                    spawnM(1, "RMB", p)
+                elseif k == "RESPAWN" then
+                    spawnAutoRespawn(p)
+                else
+                    spawnKey(k, p)
+                end
+            end
+        end
+    end
+end
+
+print("✅ SCRIPT CARREGADO!")
+print(isMM2 and "🎯 MODO MM2: VIM/InputObject desativados, throttle 20fps, sem hook" or "⚙️ MODO PADRÃO")
+print("💾 Save file: " .. STATE.SaveFileName)
+print("🎨 16 cores + transparência + RGB personalizado")
